@@ -24,6 +24,91 @@ easy to get wrong and changes if a date is added to the heading.
 When adding a version, keep the three in sync: the anchor (`v1-1-0`), the git
 tag (`v1.1.0`), and `HH_VERSION` in `bin/hh` (`1.1.0`).
 
+<a id="v1-7-1"></a>
+
+## 1.7.1 (2026-12-02)
+
+Security fixes from a full audit of every script, plus a pass against Claude
+Code's current documentation. **Update soon** (`hh update`,
+or wait for the weekly run): the first three close ways a hijacked agent could
+have reached credentials in the vault, which is the one thing the design
+promises it cannot do. No new commands, and nothing to migrate.
+
+### Security
+
+- **A username beginning with a dash could make the SSH broker run a command
+  as the vault user.** The broker hands `ssh` a single `user@host` argument,
+  and `ssh` reads one that starts with `-` as an option. `hh provision` (the
+  one registration path the agent can reach) accepted such a username, and
+  `-F<file>` then loaded an ssh config of the caller's choosing. `hh-provision`
+  now refuses a user or host that starts with a dash, `hh-connect` refuses a
+  registry entry that has one, `hh add-host` does the same, and the
+  destination is passed after `--` so it can only ever be a destination.
+- **`hh firewalla get`, `hh netbird get` and `hh cloudflare get` could send a
+  vault file to the API they talk to.** Extra arguments go to curl's
+  `--data-urlencode`, where `@file` and `name@file` mean "the contents of this
+  file". The brokers run as the vault user, so that read the vault. Query
+  arguments must now be `name=value`, the one form curl treats as literal text.
+- **The installer wrote into the agent's ops tree as root.** The tree belongs
+  to the agent user, so a symlink planted in it sent root's write wherever the
+  link pointed, and in the one case where the installer backs a file up first,
+  a link to a vault key would have been copied into the tree and handed to the
+  agent. Everything the installer does to the live ops tree now runs as the
+  agent user. A file it cannot write is reported and skipped instead of
+  stopping the update.
+- The path refusals on `hh netbird get` and `hh cloudflare get` (tunnel tokens,
+  proxy tokens) matched literal text, so a percent-encoded spelling walked
+  past them. Those two now refuse `%`, backslashes and whitespace in the path;
+  anything that needs encoding goes in a `name=value` argument. The Cloudflare
+  list also covers the WARP connector token.
+- A newline or tab in a brokered command is folded to a space in the audit
+  log, so a command can no longer append lines that read as other records.
+
+### Fixed
+
+- **The pre-approved read-only commands prompted anyway on a box that never
+  ran the sign-in step** (an API-key install, or a skipped sign-in). Claude
+  Code honours a project's allow list only after the folder's trust dialog is
+  accepted, and the web UI never shows that dialog. The installer now marks
+  the ops directory trusted for the agent user. Deny rules and the pinned
+  permission mode were never affected.
+- `hh overview` stopped at the first TrueNAS host whose `zpool status` call
+  failed, dropping every host after it from the report.
+- `hh cloudflare records` printed the first 100 records of a larger zone as
+  though they were all of it. It now says how many there are.
+- A new `CLAUDE.local.md` still said `CLAUDE.md` imports it; since 1.6.3 Claude
+  Code loads it on its own. Wording only, and only for new installs.
+- `hh unifi` tab completion picks consoles by `PLATFORM=unifi`, as the CLI does.
+
+### Changed
+
+- **Your `infra/` notes are read when needed, not loaded into every session.**
+  `CLAUDE.md` used to import all four, which with the file itself put about
+  550 lines in context against Claude Code's documented target of 200. It now
+  lists them and says to read the one that matches the task, the way 1.6.3
+  did for the capability catalogs; the skills already point at them. If you
+  have edited `CLAUDE.md`, yours is kept and the new one arrives as
+  `CLAUDE.md.upstream`.
+- The SSH broker and `hh provision` refuse this machine's own addresses and
+  hostname, not only loopback. If you registered the HomelabHero box as one of
+  its own hosts, `hh run` on that alias now refuses.
+- `ops/.claude/settings.json`: reads of the agent's own
+  `~/.claude/.credentials.json` and `~/.claude/settings.json` (where an API key
+  lives) are denied; `nc` is pre-approved only as a port check (`nc -z`); the
+  deny list also covers `mkfs.*`, `poweroff`, `systemctl reboot|poweroff|halt`,
+  `rm -r -f` and `rm -Rf`; and the skill listing gets twice the default
+  context budget so no skill description is dropped.
+- `docs/install.md`, API section: `ANTHROPIC_SMALL_FAST_MODEL` is deprecated
+  and replaced by the `ANTHROPIC_DEFAULT_*_MODEL` variables, which a custom
+  endpoint needs because the web UI asks for models by alias. It also says
+  plainly that Anthropic does not support non-Claude models behind a gateway.
+- The sign-in step is also skipped for `CLAUDE_CODE_OAUTH_TOKEN` and the
+  Bedrock, Vertex and Foundry switches.
+- nvm installer 0.40.8 to 0.41.0 (new installs only). CI: `actions/checkout`
+  v4 to v7, pinned by commit; shellcheck runs on every script; the release
+  workflow passes values through the environment. `CLAUDE.local.md` is in the
+  ops `.gitignore`.
+
 <a id="v1-7-0"></a>
 
 ## 1.7.0 (2026-10-23)

@@ -161,8 +161,11 @@ TOKEN="$(tr -d '\r\n' <"$CREDFILE")"
 
 BASE="https://${HOST}:${PORT}"
 
-audit() { printf '%s\t%s\tNETBIRD %s\t%s\n' \
-  "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$ALIAS" "$HOST" "$*" \
+# One record is one line: a newline or tab in the caller's arguments is folded
+# to a space, so nothing typed at the call site can forge a second record.
+audit() { local msg="$*"; msg="${msg//[$'\n\r\t']/ }"
+  printf '%s\t%s\tNETBIRD %s\t%s\n' \
+  "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$ALIAS" "$HOST" "$msg" \
   >>"$AUDIT_LOG" 2>/dev/null || true; }
 
 # ---------------------------------------------------------------------------
@@ -875,6 +878,21 @@ op_summary() {
   fi
 }
 
+# A query argument must be name=value. curl's --data-urlencode gives two other
+# spellings a meaning of their own: "@file" and "name@file" send the CONTENTS
+# of a local file. This broker runs as the vault user, so those would read a
+# credential out of the vault and put it in a request. With an "=" before any
+# "@", curl treats everything after it as literal text, which is the only form
+# this accepts.
+_check_query() {
+  # "]" first and "-" last: that is how a POSIX bracket expression spells them.
+  local kv re='^[][A-Za-z0-9_.-]+='
+  for kv in "$@"; do
+    [[ "$kv" =~ $re ]] \
+      || die "query arguments must be name=value (got: ${kv})"
+  done
+}
+
 # Escape hatch: any GET under /api/. This covers every resource the named ops do
 # not - DNS zones, services, posture check detail, geo locations, the instance
 # endpoint - without this broker having to grow an op per endpoint, and without
@@ -889,7 +907,13 @@ op_get() {
     *) die "path must start with /api/ (got: ${p})" ;;
   esac
   case "$p" in *..*) die "path may not contain '..'" ;; esac
+  # No percent-encoding in the path. The refusals below match on the literal
+  # text, and a server decodes %74oken to "token" after they have looked at
+  # it. Anything that needs encoding belongs in a name=value argument, which
+  # curl encodes itself.
+  case "$p" in *%*|*[[:space:]]*|*\\*) die "path may not contain '%', a backslash or whitespace; pass query values as name=value arguments" ;; esac
   _deny_secret_path "$p"
+  _check_query "$@"
   _read "$p" "$@"
 }
 

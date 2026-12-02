@@ -80,7 +80,9 @@
       "Bash(git log *)",
       "Bash(ping *)",
       "Bash(dig *)",
-      "Bash(nc *)"
+      "Bash(nc -z *)",
+      "Bash(nc -zv *)",
+      "Bash(nc -vz *)"
     ],
     "deny": [
       "Bash(ssh *)",
@@ -94,20 +96,28 @@
       "Bash(hh add-cloudflare *)",
       "Bash(hh repin *)",
       "Bash(hh rm-host *)",
-      "Bash(hh scan --add*)",
       "Bash(hh scan *--add*)",
       "Bash(hh audit *)",
       "Bash(cat /etc/homelabhero/vault/*)",
       "Read(//etc/homelabhero/vault/**)",
       "Read(~/.ssh/id_*)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.claude/settings.json)",
       "Bash(rm -rf *)",
       "Bash(rm -fr *)",
+      "Bash(rm -r -f *)",
+      "Bash(rm -Rf *)",
       "Bash(dd *)",
-      "Bash(mkfs *)",
+      "Bash(mkfs*)",
       "Bash(wipefs *)",
       "Bash(shutdown *)",
       "Bash(reboot *)",
-      "Bash(halt *)"
+      "Bash(halt *)",
+      "Bash(poweroff *)",
+      "Bash(systemctl reboot *)",
+      "Bash(systemctl poweroff *)",
+      "Bash(systemctl halt *)"
     ]
-  }
+  },
+  "skillListingBudgetFraction": 0.02
 }

@@ -21,7 +21,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -45,11 +45,12 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          if gh release view "${{ steps.version.outputs.tag }}" >/dev/null 2>&1; then
+          if gh release view "$TAG" >/dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "${{ steps.version.outputs.tag }} is already released, nothing to do."
+            echo "$TAG is already released, nothing to do."
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
@@ -73,9 +74,13 @@ jobs:
 
       - name: Pull the release notes out of CHANGELOG.md
         if: steps.check.outputs.exists == 'false'
+        env:
+          # Values read out of the repository reach the script as environment
+          # variables, never pasted into its text.
+          anchor: ${{ steps.version.outputs.anchor }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          anchor='${{ steps.version.outputs.anchor }}'
           # Everything between this version's anchor and the next one, minus the
           # leading blank lines and the "## X.Y.Z (date)" heading (the release
           # title already says the version).
@@ -96,7 +101,7 @@ jobs:
           {
             echo
             echo "---"
-            echo "Full notes: [CHANGELOG.md#$anchor](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md#$anchor)"
+            echo "Full notes: [CHANGELOG.md#$anchor](https://github.com/$REPO/blob/main/CHANGELOG.md#$anchor)"
           } >> notes.md
 
           echo "Release notes ($(wc -l < notes.md) lines):"
@@ -106,10 +111,11 @@ jobs:
         if: steps.check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release create "${{ steps.version.outputs.tag }}" \
+          gh release create "$TAG" \
             --target "$GITHUB_SHA" \
-            --title "${{ steps.version.outputs.tag }}" \
+            --title "$TAG" \
             --notes-file notes.md
-          echo "Published ${{ steps.version.outputs.tag }}"
+          echo "Published $TAG"

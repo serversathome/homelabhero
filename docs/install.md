@@ -102,7 +102,9 @@ LXC:
         "ANTHROPIC_BASE_URL": "https://your-endpoint.example.com",
         "ANTHROPIC_AUTH_TOKEN": "your-token",
         "ANTHROPIC_MODEL": "your-model",
-        "ANTHROPIC_SMALL_FAST_MODEL": "your-model"
+        "ANTHROPIC_DEFAULT_OPUS_MODEL": "your-model",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": "your-model",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": "your-model"
       }
     }
     EOF
@@ -114,12 +116,22 @@ For a plain Anthropic API key, the `env` block is just
 `env` block to it rather than replacing it. Do this before the installer
 reaches step 9 (or re-run it afterwards) and it skips the sign-in step.
 
+The three `ANTHROPIC_DEFAULT_*_MODEL` lines matter on a custom endpoint: the
+web UI always asks for a model by alias (`opus`, `sonnet`, `haiku`), and these
+say what each alias means there. Without them an alias resolves to a built-in
+Claude model ID your endpoint may not serve. The Haiku one is also what
+background tasks use (it replaces the deprecated `ANTHROPIC_SMALL_FAST_MODEL`).
+On Anthropic's own API with a plain key, leave all four out.
+
 Things to know:
 
 - **OpenAI-compatible servers** (Ollama, vLLM, LM Studio, OpenRouter's OpenAI
   API) are not Anthropic-compatible on their own. Put a translating proxy such
   as [LiteLLM](https://docs.litellm.ai/) in front and point
-  `ANTHROPIC_BASE_URL` at the proxy.
+  `ANTHROPIC_BASE_URL` at the proxy. Anthropic does not support running
+  Claude Code against non-Claude models through any gateway, so this is at
+  your own risk: expect some features to be missing, and take problems to the
+  proxy or the model, not to Claude Code.
 - **The model matters.** The skills, `CLAUDE.md`, and the permission rules are
   written for and tested with Claude. The credential boundary does not depend
   on the model (the vault is unreadable by the agent user whatever runs as
