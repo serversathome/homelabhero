@@ -12,7 +12,7 @@
 #
 set -euo pipefail
 
-HH_VERSION="1.7.0"
+HH_VERSION="1.7.1"
 REG_DIR="/etc/homelabhero/hosts.d"
 VAULT_DIR="/etc/homelabhero/vault"
 # Pristine copy of the ops files HomelabHero ships, as last delivered. Diffing
@@ -439,7 +439,10 @@ cmd_overview() {
       continue
     fi
     broker "$a" "$VITALS_NIX" 2>/dev/null | sed 's/^/  /' || true
-    [ "$plat" = "truenas" ] && { echo -n "  zpool: "; broker "$a" "$(_priv "$a")zpool status -x" 2>/dev/null; }
+    # `|| true` on the broker call: under set -e a host that drops between the
+    # liveness probe and this line would otherwise end the whole sweep, taking
+    # every host after it off the report.
+    if [ "$plat" = "truenas" ]; then echo -n "  zpool: "; broker "$a" "$(_priv "$a")zpool status -x" 2>/dev/null || echo "(could not read)"; fi
   done
   echo '---------------------------------------------'
 }
@@ -912,6 +915,12 @@ cmd_add_host() {
   [ -n "$port" ] || port="$(ask 'SSH port' 22)"
   # RouterOS has no root; its stock login is admin.
   if [ "$plat" = "routeros" ]; then ruser="$(ask 'Username' admin)"; else ruser="$(ask 'Username' root)"; fi
+  # Same rule the broker enforces: "user@host" is one ssh argument, and one
+  # that starts with a dash would be read as an option. Refuse it here so a
+  # typo is reported now instead of as an unusable registration.
+  case "$ruser" in ''|-*|*[[:space:]]*) die "invalid username: ${ruser:-(empty)}" ;; esac
+  case "$host"  in ''|-*|*[[:space:]]*) die "invalid host: ${host:-(empty)}" ;; esac
+  [[ "$port" =~ ^[0-9]+$ ]] || die "invalid port: ${port}"
   auth="$(ask 'Auth method (key recommended / password)' key)"
 
   case "$auth" in

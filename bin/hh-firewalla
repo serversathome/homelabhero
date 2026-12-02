@@ -118,8 +118,11 @@ TOKEN="$(tr -d '\r\n' <"$CREDFILE")"
 
 BASE="https://${HOST}:${PORT}"
 
-audit() { printf '%s\t%s\tFIREWALLA %s\t%s\n' \
-  "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$ALIAS" "$HOST" "$*" \
+# One record is one line: a newline or tab in the caller's arguments is folded
+# to a space, so nothing typed at the call site can forge a second record.
+audit() { local msg="$*"; msg="${msg//[$'\n\r\t']/ }"
+  printf '%s\t%s\tFIREWALLA %s\t%s\n' \
+  "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$ALIAS" "$HOST" "$msg" \
   >>"$AUDIT_LOG" 2>/dev/null || true; }
 
 # ---------------------------------------------------------------------------
@@ -288,6 +291,21 @@ _check_path() {
     *) die "path must start with /v2/ (got: ${p})" ;;
   esac
   case "$p" in *..*) die "path may not contain '..'" ;; esac
+}
+
+# A query argument must be name=value. curl's --data-urlencode gives two other
+# spellings a meaning of their own: "@file" and "name@file" send the CONTENTS
+# of a local file. This broker runs as the vault user, so those would read a
+# credential out of the vault and put it in a request. With an "=" before any
+# "@", curl treats everything after it as literal text, which is the only form
+# this accepts.
+_check_query() {
+  # "]" first and "-" last: that is how a POSIX bracket expression spells them.
+  local kv re='^[][A-Za-z0-9_.-]+='
+  for kv in "$@"; do
+    [[ "$kv" =~ $re ]] \
+      || die "query arguments must be name=value (got: ${kv})"
+  done
 }
 
 # Expand {gid} in a caller-supplied path or query value, so the escape hatch is
@@ -595,6 +613,7 @@ op_get() {
   [ "$#" -ge 1 ] || die "usage: hh firewalla get [alias] </v2/...> [name=value ...]   ({gid} is expanded)"
   local p; p="$(_expand "$1")"; shift
   _check_path "$p"
+  _check_query "$@"
   # Expand {gid} in query values too, which is where it is actually wanted:
   # 'query=box.id:{gid}' is how an ad-hoc query scopes itself to this alias.
   local args=() kv e

@@ -107,8 +107,11 @@ KEY="$(tr -d '\r\n' <"$CREDFILE")"
 BASE="https://${HOST}:${PORT}"
 [ -n "$SITE_NAME" ] || SITE_NAME="default"
 
-audit() { printf '%s\t%s\tUNIFI %s:%s\t%s\n' \
-  "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$ALIAS" "$HOST" "$PORT" "$*" \
+# One record is one line: a newline or tab in the caller's arguments is folded
+# to a space, so nothing typed at the call site can forge a second record.
+audit() { local msg="$*"; msg="${msg//[$'\n\r\t']/ }"
+  printf '%s\t%s\tUNIFI %s:%s\t%s\n' \
+  "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$ALIAS" "$HOST" "$PORT" "$msg" \
   >>"$AUDIT_LOG" 2>/dev/null || true; }
 
 # ---------------------------------------------------------------------------

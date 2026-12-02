@@ -19,6 +19,12 @@ REG_DIR="/etc/homelabhero/hosts.d"
 VAULT_DIR="/etc/homelabhero/vault"
 NAME_RE='^[A-Za-z0-9._-]+$'
 HOST_RE='^[A-Za-z0-9._:-]+$'
+# A login name, and never one that starts with a dash. The broker hands ssh
+# "user@host" as a single argument; with a leading dash ssh takes it for an
+# option instead, and "-F<file>" would load a config file of the caller's
+# choosing - ProxyCommand and all - as the vault user. This helper is the one
+# registration path the agent can reach, so it is the one that has to refuse.
+USER_RE='^[A-Za-z0-9_][A-Za-z0-9._-]*$'
 
 die() { printf 'hh-provision: %s\n' "$*" >&2; exit 2; }
 
@@ -35,7 +41,8 @@ if [ -z "$RUSER" ]; then [ "$PLAT" = "routeros" ] && RUSER="admin" || RUSER="roo
 
 [[ "$ALIAS" =~ $NAME_RE ]] || die "invalid alias"
 [[ "$HOST"  =~ $HOST_RE ]] || die "invalid host"
-[[ "$RUSER" =~ $NAME_RE ]] || die "invalid user"
+case "$HOST" in -*) die "invalid host" ;; esac
+[[ "$RUSER" =~ $USER_RE ]] || die "invalid user"
 [[ "$PORT"  =~ ^[0-9]+$  ]] || die "invalid port"
 case "$PLAT" in
   linux|truenas|proxmox|routeros) : ;;

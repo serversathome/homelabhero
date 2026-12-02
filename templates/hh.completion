@@ -29,7 +29,7 @@ _hh() {
         mapfile -t COMPREPLY < <(compgen -W "summary ping info sites devices device stats clients networks health get" -- "$cur")
       elif [ "$COMP_CWORD" -eq 3 ]; then
         aliases="$(cd /etc/homelabhero/hosts.d 2>/dev/null && \
-          for f in *.conf; do [ -e "$f" ] && grep -q '^AUTH=apikey' "$f" && printf '%s\n' "${f%.conf}"; done)"
+          for f in *.conf; do [ -e "$f" ] && grep -q '^PLATFORM=unifi' "$f" && printf '%s\n' "${f%.conf}"; done)"
         mapfile -t COMPREPLY < <(compgen -W "$aliases" -- "$cur")
       fi
       ;;

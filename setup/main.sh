@@ -311,28 +311,53 @@ SYNC_UPDATED=(); SYNC_KEPT=(); SYNC_BACKED=()
 # previous file is backed up to <file>.bak-<stamp> first. That way even the
 # one-time bootstrap run loses nothing, and every run after it preserves in
 # place instead of backing up.
+#
+# WHO does the writing matters as much as what is written. The ops tree belongs
+# to the agent user, so the agent can put a symlink anywhere inside it - and
+# root writing "into the ops tree" then writes wherever that link points, or
+# backs up whatever it points AT: a link to a vault key would have been copied
+# into the tree and handed to the agent by the chown below. So every operation
+# on the LIVE tree runs as the agent user, which can reach nothing through a
+# link that it could not already reach without one. Root keeps only what is
+# root's: the pristine copy under SHIPPED_DIR.
+#
+# The checkout usually sits under /root, which the agent cannot read, so the
+# shipped ops tree is staged somewhere it can.
+as_agent() { sudo -u "$AGENT_USER" -- "$@"; }
+OPS_STAGE="$(mktemp -d -p /tmp hh-ops.XXXXXX)"
+cp -a "${REPO_ROOT}/ops/." "${OPS_STAGE}/"
+chmod -R a+rX "$OPS_STAGE"
+# Heal ownership first, in case an earlier run stopped between writing a file
+# and handing it over. -h acts on a link itself, never on what it points to.
+$SUDO chown -hR "$AGENT_USER:$AGENT_USER" "$OPS_DST"
+
 sync_shipped() {
   # Declared separately on purpose: `local a=$1 b=${a}` expands every word
   # BEFORE the builtin assigns any of them, so a later one cannot reference an
   # earlier one - under `set -u` that is an unbound-variable abort, not a subtle
   # bug, and it takes the whole install with it.
-  local src="$1" rel="$2"
+  local rel="$1"
+  local src="${OPS_STAGE}/${rel}"
   local live="${OPS_DST}/${rel}"
   local old="${SHIPPED_DIR}/${rel}"
-  $SUDO install -d -m 755 "$(dirname "$live")"
-  if ! $SUDO test -e "$live"; then
-    $SUDO install -m 644 "$src" "$live"
-  elif $SUDO cmp -s "$src" "$live"; then
+  # Each write returns on failure rather than relying on `set -e`, which is off
+  # inside a function called on the left of `||` (see the loop below). The
+  # backup case in particular must never go on to overwrite a file it could not
+  # back up.
+  as_agent mkdir -p "$(dirname "$live")" || return 1
+  if ! as_agent test -e "$live"; then
+    as_agent install -m 644 "$src" "$live" || return 1
+  elif as_agent cmp -s "$src" "$live"; then
     :
-  elif $SUDO test -e "$old" && $SUDO cmp -s "$old" "$live"; then
-    $SUDO install -m 644 "$src" "$live"; SYNC_UPDATED+=("$rel")
+  elif $SUDO test -e "$old" && as_agent cmp -s "$old" "$live"; then
+    as_agent install -m 644 "$src" "$live" || return 1; SYNC_UPDATED+=("$rel")
   elif $SUDO test -e "$old" && $SUDO cmp -s "$old" "$src"; then
     :
   elif $SUDO test -e "$old"; then
-    $SUDO install -m 644 "$src" "${live}.upstream"; SYNC_KEPT+=("$rel")
+    as_agent install -m 644 "$src" "${live}.upstream" || return 1; SYNC_KEPT+=("$rel")
   else
-    $SUDO cp -p "$live" "${live}.bak-${STAMP}"
-    $SUDO install -m 644 "$src" "$live"; SYNC_BACKED+=("$rel")
+    as_agent cp -p "$live" "${live}.bak-${STAMP}" || return 1
+    as_agent install -m 644 "$src" "$live" || return 1; SYNC_BACKED+=("$rel")
   fi
   # The pristine copy always tracks what was SHIPPED, whatever happened to the
   # live file. Getting this wrong (only recording it when the file was written)
@@ -341,26 +366,35 @@ sync_shipped() {
   $SUDO install -D -m 644 "$src" "$old"
 }
 
-# One loop over the owned paths, so a path added to SHIPPED_PATHS is picked up
-# by the seed, the prune and the sync together. `find` on a plain file yields
-# that file, so CLAUDE.md needs no special case.
-while IFS= read -r f; do
-  sync_shipped "$f" "${f#"${REPO_ROOT}/ops/"}"
-done < <(for rel in "${SHIPPED_PATHS[@]}"; do
-           find "${REPO_ROOT}/ops/${rel}" -type f 2>/dev/null
-         done | sort)
+# The agent has to be able to write its own tree for any of this to work. On
+# TrueNAS/ZFS an inherited NFSv4 ACL can deny that even to the owner; say so
+# and carry on with the rest of the install instead of dying halfway through.
+if as_agent test -w "$OPS_DST"; then
+  # One loop over the owned paths, so a path added to SHIPPED_PATHS is picked up
+  # by the seed, the prune and the sync together. `find` on a plain file yields
+  # that file, so CLAUDE.md needs no special case.
+  while IFS= read -r f; do
+    # One file that cannot be written (a path the agent user cannot write
+    # through, say) is reported and skipped; it must not cost the box the rest
+    # of this update, which is everything from Node to the service unit.
+    sync_shipped "${f#"${OPS_STAGE}/"}" \
+      || warn "could not update ${f#"${OPS_STAGE}/"} in the ops brain; left as it was (see the error above)"
+  done < <(for rel in "${SHIPPED_PATHS[@]}"; do
+             find "${OPS_STAGE}/${rel}" -type f 2>/dev/null
+           done | sort)
 
-# Everything else: add-only, exactly as before.
-$SUDO rsync -a --ignore-existing "${REPO_ROOT}/ops/" "${OPS_DST}/"
-# The supported place for local additions to the ops brain. CLAUDE.md imports it
-# and this installer never overwrites it, so anything here survives every update
-# by construction rather than by luck.
-if ! $SUDO test -e "${OPS_DST}/CLAUDE.local.md"; then
-  $SUDO tee "${OPS_DST}/CLAUDE.local.md" >/dev/null <<'LOCALMD'
+  # Everything else: add-only, exactly as before.
+  as_agent rsync -a --ignore-existing "${OPS_STAGE}/" "${OPS_DST}/" \
+    || warn "could not add every new ops file (see the error above); existing files are untouched"
+  # The supported place for local additions to the ops brain. Claude Code loads
+  # it beside CLAUDE.md on its own, and this installer never overwrites it, so
+  # anything here survives every update by construction rather than by luck.
+  if ! as_agent test -e "${OPS_DST}/CLAUDE.local.md"; then
+    as_agent tee "${OPS_DST}/CLAUDE.local.md" >/dev/null <<'LOCALMD'
 # Local notes
 
-Yours. HomelabHero never overwrites this file, and `CLAUDE.md` imports it, so
-anything here is loaded on every session and survives every update.
+Yours. HomelabHero never overwrites this file, and Claude Code loads it beside
+`CLAUDE.md` on every session, so anything here survives every update.
 
 Good things to put here:
 
@@ -369,8 +403,15 @@ Good things to put here:
 - Pointers to your own docs, dashboards, or runbooks.
 - Anything you would otherwise be tempted to edit into CLAUDE.md itself.
 LOCALMD
+  fi
+else
+  warn "Agent user '${AGENT_USER}' cannot write ${OPS_DST}; the ops brain was NOT updated."
+  warn "This is usually a ZFS/NFSv4 ACL overriding the file mode (common on TrueNAS)."
+  warn "Fix it, then run 'hh update':"
+  warn "    sudo setfacl -R -m u:${AGENT_USER}:rwX '${OPS_DST}'"
 fi
-$SUDO chown -R "$AGENT_USER:$AGENT_USER" "$OPS_DST"
+rm -rf -- "$OPS_STAGE"
+$SUDO chown -hR "$AGENT_USER:$AGENT_USER" "$OPS_DST"
 
 # Say what happened. An update that quietly declines to update something is only
 # better than one that quietly overwrites it if the user is told.
@@ -506,10 +547,10 @@ NODE_MAJOR="$(nvm_run 'node -p "process.versions.node.split(\".\")[0]"' 2>/dev/n
 NODE_VER="$(nvm_run 'node -v' 2>/dev/null)" || true
 [ -n "$NODE_BIN" ] || die "node not found after install (nvm did not load)."
 [ -n "$CLOUDCLI" ] || die "cloudcli not found after install."
-# claude comes from one of two places by now: the npm package's postinstall, or
-# Anthropic's native installer (the fallback above). Missing here means both
-# failed, so point at the native installer, which is the one that does not depend
-# on npm resolving an optional platform package.
+# claude comes from one of two places by now: Anthropic's native installer, or
+# the npm package (the fallback above). Missing here means both failed, so point
+# at the native installer, which is the one that does not depend on npm
+# resolving an optional platform package.
 [ -n "$CLAUDE_BIN" ] || die "claude not found after install. Install it by hand as ${AGENT_USER}, then re-run this installer (it will keep that install):
     sudo -u ${AGENT_USER} -i bash -c 'curl -fsSL https://claude.ai/install.sh | bash'"
 [ "${NODE_MAJOR:-0}" -ge "$NODE_LTS_MIN" ] || die "Node ${NODE_MAJOR:-?} < ${NODE_LTS_MIN}."
