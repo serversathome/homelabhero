@@ -22,14 +22,6 @@ SHIPPED_DIR="${CFG_DIR}/shipped"
 # the baseline ended up holding the user's own notes.
 SHIPPED_PATHS=(.claude capabilities CLAUDE.md)
 NODE_LTS_MIN=22
-# The web UI package, pinned. It runs as the agent user, which is the account
-# that can drive every broker, and this installer re-runs weekly from cron: an
-# unpinned install would put whatever was published to npm that week onto every
-# box with nobody having looked at it. A new version reaches boxes when this
-# line moves, in a HomelabHero release. To try another one by hand:
-#   sudo HH_CLOUDCLI_VERSION=<version|latest> bash setup/main.sh
-CLOUDCLI_VERSION="${HH_CLOUDCLI_VERSION:-1.37.11}"
-[[ "$CLOUDCLI_VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || CLOUDCLI_VERSION="1.37.11"
 # Non-interactive mode. `hh update` re-runs this installer headless (weekly via
 # cron and on demand) with HH_NONINTERACTIVE=1, which skips only the two
 # interactive steps - Claude sign-in (9) and adding servers (10). Everything else
@@ -477,7 +469,7 @@ fi
 
 # ---------------------------------------------------------------------------
 say "7/10  Node (nvm) + Claude Code + claudecodeui, as ${AGENT_USER}"
-sudo -u "$AGENT_USER" -i env HH_CLOUDCLI_VERSION="$CLOUDCLI_VERSION" bash <<'AGENT'
+sudo -u "$AGENT_USER" -i bash <<'AGENT'
 set -e
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] || curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash
@@ -501,7 +493,7 @@ native_claude() { [ -x "$HOME/.local/bin/claude" ] && "$HOME/.local/bin/claude" 
 # is re-applied every week: leaving the npm claude-code package in the list
 # would recreate its bin link beside a working native claude on every cron run.
 # So the npm list carries it only when the native path has failed.
-pkgs="@cloudcli-ai/cloudcli@${HH_CLOUDCLI_VERSION}"
+pkgs="@cloudcli-ai/cloudcli"
 if native_claude; then
   echo "[info] native claude present at $HOME/.local/bin/claude ($("$HOME/.local/bin/claude" --version 2>/dev/null | head -1))"
   # It updates itself while sessions run, but the web UI drives it through the

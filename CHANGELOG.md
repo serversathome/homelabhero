@@ -82,11 +82,6 @@ promises it cannot do. No new commands, and nothing to migrate.
 
 ### Changed
 
-- **The web UI package is pinned** (`@cloudcli-ai/cloudcli` 1.37.11) instead of
-  installing whatever npm has that week. It runs as the agent user and the
-  installer re-runs from cron, so an unpinned install put unreviewed code on
-  every box weekly. New versions arrive with a HomelabHero release;
-  `HH_CLOUDCLI_VERSION=<version>` overrides it for a manual installer run.
 - **Your `infra/` notes are read when needed, not loaded into every session.**
   `CLAUDE.md` used to import all four, which with the file itself put about
   550 lines in context against Claude Code's documented target of 200. It now

@@ -27,8 +27,6 @@ the `hh` CLI and broker, the shipped skills / `CLAUDE.md` / capability docs, Nod
 npm at the latest LTS, Claude Code (Anthropic's native install, moved forward with
 `claude update`), the claudecodeui package (reinstalled with the correct
 `--allow-scripts` set so its native modules always build), and the systemd unit.
-The web UI package is installed at the version each HomelabHero release pins,
-so it moves when a release moves it rather than whenever a new one is published.
 Improvements and fixes pushed to the repo reach existing boxes on their own; nobody
 has to re-run the installer by hand.
 
