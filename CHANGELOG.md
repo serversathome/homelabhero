@@ -28,7 +28,8 @@ tag (`v1.1.0`), and `HH_VERSION` in `bin/hh` (`1.1.0`).
 
 ## 1.7.1 (2026-12-02)
 
-Security fixes from a full audit of every script. **Update soon** (`hh update`,
+Security fixes from a full audit of every script, plus a pass against Claude
+Code's current documentation. **Update soon** (`hh update`,
 or wait for the weekly run): the first three close ways a hijacked agent could
 have reached credentials in the vault, which is the one thing the design
 promises it cannot do. No new commands, and nothing to migrate.
@@ -65,11 +66,53 @@ promises it cannot do. No new commands, and nothing to migrate.
 
 ### Fixed
 
+- **The pre-approved read-only commands prompted anyway on a box that never
+  ran the sign-in step** (an API-key install, or a skipped sign-in). Claude
+  Code honours a project's allow list only after the folder's trust dialog is
+  accepted, and the web UI never shows that dialog. The installer now marks
+  the ops directory trusted for the agent user. Deny rules and the pinned
+  permission mode were never affected.
 - `hh overview` stopped at the first TrueNAS host whose `zpool status` call
   failed, dropping every host after it from the report.
+- `hh cloudflare records` printed the first 100 records of a larger zone as
+  though they were all of it. It now says how many there are.
 - A new `CLAUDE.local.md` still said `CLAUDE.md` imports it; since 1.6.3 Claude
   Code loads it on its own. Wording only, and only for new installs.
 - `hh unifi` tab completion picks consoles by `PLATFORM=unifi`, as the CLI does.
+
+### Changed
+
+- **The web UI package is pinned** (`@cloudcli-ai/cloudcli` 1.37.11) instead of
+  installing whatever npm has that week. It runs as the agent user and the
+  installer re-runs from cron, so an unpinned install put unreviewed code on
+  every box weekly. New versions arrive with a HomelabHero release;
+  `HH_CLOUDCLI_VERSION=<version>` overrides it for a manual installer run.
+- **Your `infra/` notes are read when needed, not loaded into every session.**
+  `CLAUDE.md` used to import all four, which with the file itself put about
+  550 lines in context against Claude Code's documented target of 200. It now
+  lists them and says to read the one that matches the task, the way 1.6.3
+  did for the capability catalogs; the skills already point at them. If you
+  have edited `CLAUDE.md`, yours is kept and the new one arrives as
+  `CLAUDE.md.upstream`.
+- The SSH broker and `hh provision` refuse this machine's own addresses and
+  hostname, not only loopback. If you registered the HomelabHero box as one of
+  its own hosts, `hh run` on that alias now refuses.
+- `ops/.claude/settings.json`: reads of the agent's own
+  `~/.claude/.credentials.json` and `~/.claude/settings.json` (where an API key
+  lives) are denied; `nc` is pre-approved only as a port check (`nc -z`); the
+  deny list also covers `mkfs.*`, `poweroff`, `systemctl reboot|poweroff|halt`,
+  `rm -r -f` and `rm -Rf`; and the skill listing gets twice the default
+  context budget so no skill description is dropped.
+- `docs/install.md`, API section: `ANTHROPIC_SMALL_FAST_MODEL` is deprecated
+  and replaced by the `ANTHROPIC_DEFAULT_*_MODEL` variables, which a custom
+  endpoint needs because the web UI asks for models by alias. It also says
+  plainly that Anthropic does not support non-Claude models behind a gateway.
+- The sign-in step is also skipped for `CLAUDE_CODE_OAUTH_TOKEN` and the
+  Bedrock, Vertex and Foundry switches.
+- nvm installer 0.40.8 to 0.41.0 (new installs only). CI: `actions/checkout`
+  v4 to v7, pinned by commit; shellcheck runs on every script; the release
+  workflow passes values through the environment. `CLAUDE.local.md` is in the
+  ops `.gitignore`.
 
 <a id="v1-7-0"></a>
 

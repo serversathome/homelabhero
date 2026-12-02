@@ -54,6 +54,15 @@ case "$PLAT" in
         hh add-unifi" ;;
   *) die "platform must be linux, truenas, proxmox, or routeros (a UniFi console uses hh add-unifi)" ;;
 esac
+# The broker refuses to connect to this machine, which is where the vault
+# lives, so do not register it in the first place.
+case "$HOST" in
+  127.*|::1|localhost|localhost.*|0.0.0.0|0|::|::ffff:127.*) die "refusing loopback target" ;;
+esac
+while IFS= read -r _self; do
+  if [ -n "$_self" ] && [ "$HOST" = "$_self" ]; then die "refusing a target that is this machine itself (${HOST})"; fi
+done < <({ ip -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1; hostname 2>/dev/null; hostname -f 2>/dev/null; } | sort -u || true)
+unset _self
 [ -e "${REG_DIR}/${ALIAS}.conf" ] && die "alias '${ALIAS}' already registered"
 
 CRED="${ALIAS}.key"

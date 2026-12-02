@@ -79,8 +79,10 @@ That gate depends on the permission mode. Claude Code's own built-in starting
 mode is now **auto**, where a classifier model reviews actions instead of you,
 so the shipped `ops/.claude/settings.json` pins `defaultMode` to `default`
 (Manual): every `hh run` and every write op prompts, and only the read-only `hh`
-commands are pre-approved. The web UI's "skip permissions" toggle would also
-remove the prompt; leave it off. The `deny` list in that file (`ssh`, `scp`,
+commands are pre-approved. (The installer marks the ops directory as a trusted
+workspace for the agent user, which is what makes Claude Code honour that
+pre-approved list in the web UI.) The web UI's "skip permissions" toggle would
+also remove the prompt; leave it off. The `deny` list in that file (`ssh`, `scp`,
 `sudo`, the vault path, the host-registration commands) is enforced by Claude
 Code in every mode, including auto and bypass, but it matches the command text
 Claude writes rather than the program, so it is a guard rail and not a

@@ -929,6 +929,7 @@ cmd_add_host() {
       echo "Generating a dedicated key in the vault..." >/dev/tty
       sudo -u "$VAULT_USER" ssh-keygen -t ed25519 -N '' -q -f "${VAULT_DIR}/${cred}" -C "homelabhero-${alias}"
       echo >/dev/tty; echo "Public key to authorize on ${host}:" >/dev/tty
+      # shellcheck disable=SC2024  # the redirect is meant to be the caller's: only the read needs sudo.
       sudo cat "${VAULT_DIR}/${cred}.pub" >/dev/tty; echo >/dev/tty
       if [ "$plat" = "routeros" ]; then
         # ssh-copy-id cannot work here: RouterOS keeps keys per /user, not in an

@@ -103,8 +103,19 @@ case "$HOST"  in -*|*[[:space:]]*) die "invalid HOST in registry entry" ;; esac
 # Never let the broker be turned inward on this machine (which is where the
 # vault lives). Loopback and localhost targets are refused.
 case "$HOST" in
-  127.*|::1|localhost|localhost.*) die "refusing loopback target" ;;
+  127.*|::1|localhost|localhost.*|0.0.0.0|0|::|::ffff:127.*) die "refusing loopback target" ;;
 esac
+
+# Loopback is not the only way to say "this machine". Its own LAN and mesh
+# addresses and its own name reach the same sshd, so they are refused too.
+_self_names() {
+  { ip -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1
+    hostname 2>/dev/null; hostname -f 2>/dev/null; } | sort -u
+}
+while IFS= read -r _self; do
+  if [ -n "$_self" ] && [ "$HOST" = "$_self" ]; then die "refusing a target that is this machine itself (${HOST})"; fi
+done < <(_self_names || true)
+unset _self
 
 CREDFILE="${VAULT_DIR}/${CRED}"
 [ -f "$CREDFILE" ] || die "credential not found in vault"

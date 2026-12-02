@@ -22,6 +22,14 @@ SHIPPED_DIR="${CFG_DIR}/shipped"
 # the baseline ended up holding the user's own notes.
 SHIPPED_PATHS=(.claude capabilities CLAUDE.md)
 NODE_LTS_MIN=22
+# The web UI package, pinned. It runs as the agent user, which is the account
+# that can drive every broker, and this installer re-runs weekly from cron: an
+# unpinned install would put whatever was published to npm that week onto every
+# box with nobody having looked at it. A new version reaches boxes when this
+# line moves, in a HomelabHero release. To try another one by hand:
+#   sudo HH_CLOUDCLI_VERSION=<version|latest> bash setup/main.sh
+CLOUDCLI_VERSION="${HH_CLOUDCLI_VERSION:-1.37.11}"
+[[ "$CLOUDCLI_VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || CLOUDCLI_VERSION="1.37.11"
 # Non-interactive mode. `hh update` re-runs this installer headless (weekly via
 # cron and on demand) with HH_NONINTERACTIVE=1, which skips only the two
 # interactive steps - Claude sign-in (9) and adding servers (10). Everything else
@@ -428,6 +436,34 @@ if [ "${#SYNC_KEPT[@]}" -gt 0 ]; then
 fi
 sudo -u "$AGENT_USER" -H bash -lc "cd ~/homelab-ops && [ -d .git ] || (git init -q && git add -A && git -c user.name='HomelabHero' -c user.email='homelabhero@localhost' commit -q -m 'HomelabHero scaffold')" || true
 
+# Mark the ops brain as a trusted workspace for the agent user.
+#
+# Claude Code applies a project's `permissions.allow` rules only once the
+# folder's trust dialog has been accepted, and only an interactive terminal
+# session ever shows that dialog. The web UI drives Claude through the SDK, so
+# on a box where the sign-in step was skipped - an API key, a non-interactive
+# install - the folder was never trusted and every pre-approved read-only `hh`
+# command prompted anyway. (Deny rules and the pinned permission mode apply
+# either way; this only restores the allow list.) This writes the flag the
+# dialog itself would write, as the agent user, into the agent's own file, and
+# only when it is not already set.
+if ! sudo -u "$AGENT_USER" -H bash -s -- "$OPS_DST" <<'TRUST'
+set -e
+ops="$(cd "$1" && pwd -P)"
+f="$HOME/.claude.json"
+[ -e "$f" ] || { (umask 077; echo '{}' > "$f"); }
+jq -e --arg p "$ops" '.projects[$p].hasTrustDialogAccepted == true' "$f" >/dev/null 2>&1 && exit 0
+tmp="$(mktemp "${f}.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+jq --arg p "$ops" '.projects[$p].hasTrustDialogAccepted = true' "$f" > "$tmp"
+chmod --reference="$f" "$tmp"
+mv -f "$tmp" "$f"
+TRUST
+then
+  warn "could not mark ${OPS_DST} as a trusted workspace; the read-only hh commands may prompt in the web UI."
+  warn "Fix: run 'hh login' once and accept the trust prompt."
+fi
+
 # The low-privilege agent user must be able to READ its ops brain. On TrueNAS/ZFS
 # an inherited NFSv4 ACL can deny this even when the mode bits look right (644),
 # which otherwise surfaces later as "cannot read CLAUDE.md". Catch it now and
@@ -441,10 +477,10 @@ fi
 
 # ---------------------------------------------------------------------------
 say "7/10  Node (nvm) + Claude Code + claudecodeui, as ${AGENT_USER}"
-sudo -u "$AGENT_USER" -i bash <<'AGENT'
+sudo -u "$AGENT_USER" -i env HH_CLOUDCLI_VERSION="$CLOUDCLI_VERSION" bash <<'AGENT'
 set -e
 export NVM_DIR="$HOME/.nvm"
-[ -s "$NVM_DIR/nvm.sh" ] || curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh | bash
+[ -s "$NVM_DIR/nvm.sh" ] || curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash
 . "$NVM_DIR/nvm.sh"
 nvm install --lts
 nvm alias default 'lts/*'
@@ -465,7 +501,7 @@ native_claude() { [ -x "$HOME/.local/bin/claude" ] && "$HOME/.local/bin/claude" 
 # is re-applied every week: leaving the npm claude-code package in the list
 # would recreate its bin link beside a working native claude on every cron run.
 # So the npm list carries it only when the native path has failed.
-pkgs="@cloudcli-ai/cloudcli"
+pkgs="@cloudcli-ai/cloudcli@${HH_CLOUDCLI_VERSION}"
 if native_claude; then
   echo "[info] native claude present at $HOME/.local/bin/claude ($("$HOME/.local/bin/claude" --version 2>/dev/null | head -1))"
   # It updates itself while sessions run, but the web UI drives it through the
@@ -604,8 +640,11 @@ $SUDO systemctl --no-pager --full status homelab-cc.service | head -n 8 || true
 say "9/10  Sign Claude in (one time)"
 # An API endpoint or key set in the agent's own ~/.claude/settings.json (see
 # "Using an API instead of a Claude subscription" in docs/install.md) replaces
-# the subscription sign-in, so there is nothing to sign in to.
-if $SUDO jq -e '(.env // {} | has("ANTHROPIC_BASE_URL") or has("ANTHROPIC_API_KEY") or has("ANTHROPIC_AUTH_TOKEN")) or has("apiKeyHelper")' \
+# the subscription sign-in, so there is nothing to sign in to. The same goes for
+# a long-lived token from `claude setup-token` and for a cloud provider.
+if $SUDO jq -e '(.env // {} | has("ANTHROPIC_BASE_URL") or has("ANTHROPIC_API_KEY") or has("ANTHROPIC_AUTH_TOKEN")
+                    or has("CLAUDE_CODE_OAUTH_TOKEN") or has("CLAUDE_CODE_USE_BEDROCK")
+                    or has("CLAUDE_CODE_USE_VERTEX") or has("CLAUDE_CODE_USE_FOUNDRY")) or has("apiKeyHelper")' \
      "${AGENT_HOME}/.claude/settings.json" >/dev/null 2>&1; then
   echo "Claude is set to use an API (${AGENT_HOME}/.claude/settings.json). Skipping sign-in."
 elif $SUDO test -f "${AGENT_HOME}/.claude/.credentials.json" 2>/dev/null; then

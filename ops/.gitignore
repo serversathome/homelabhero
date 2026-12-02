@@ -8,3 +8,6 @@ id_*
 # Claude Code local state (sessions, auth) lives in ~/.claude, not here,
 # but ignore any local settings overrides if you add them
 .claude/settings.local.json
+
+# Your local notes for Claude; personal to this box
+CLAUDE.local.md

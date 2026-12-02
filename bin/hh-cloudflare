@@ -558,9 +558,16 @@ op_dns() {
   local z zid j; z="$(_zone "$1")"; zid="$(printf '%s' "$z" | jq -r '.id')"
   local args=("per_page=100")
   [ -n "${2:-}" ] && args+=("name.contains=${2}")
-  j="$(_result "${API}/zones/${zid}/dns_records" "${args[@]}")"
+  # The whole envelope, not just .result: result_info is what says how many
+  # records there are in total, and a table that stops at one page without
+  # saying so reads as the complete zone.
+  local raw total shown
+  raw="$(_read "${API}/zones/${zid}/dns_records" "${args[@]}")"
+  j="$(printf '%s' "$raw" | jq -c '.result')"
   _expect_array "$j" "dns_records"
-  if [ "$(printf '%s' "$j" | jq -r 'length')" -eq 0 ]; then
+  shown="$(printf '%s' "$j" | jq -r 'length')"
+  total="$(printf '%s' "$raw" | jq -r '.result_info.total_count // empty' 2>/dev/null || true)"
+  if [ "$shown" -eq 0 ]; then
     echo "No DNS records match."
     return 0
   fi
@@ -569,6 +576,10 @@ op_dns() {
     | sort -t"$(printf '\t')" -k2,2 \
     | awk -F'\t' 'BEGIN{printf "%-8s %-38s %-40s %-6s %-10s %s\n","TYPE","NAME","CONTENT","TTL","MODE","COMMENT"}
                   {printf "%-8s %-38s %-40s %-6s %-10s %s\n",$1,$2,$3,$4,$5,$6}'
+  if [[ "${total:-}" =~ ^[0-9]+$ ]] && [ "$total" -gt "$shown" ]; then
+    printf '\n(showing %s of %s records - narrow it with a name substring: hh cloudflare records %s %s <text>)\n' \
+      "$shown" "$total" "$ALIAS" "$1"
+  fi
 }
 
 # Tunnel health is the question this whole integration exists to answer, so it

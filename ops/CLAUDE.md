@@ -237,10 +237,14 @@ reachability and DNS early with hh test and the network-diag skill.
 
 ## Environment-specific references
 
-@infra/proxmox.md
-@infra/truenas.md
-@infra/network.md
-@infra/docker-stacks.md
+What is true of THIS homelab - host aliases, pools, VLANs, the mesh CIDR, where
+the compose files live - is written down under `infra/`. These are not loaded
+up front; read the one that matches the task before you act on that layer, and
+write durable facts you learn back into it:
+
+- `infra/proxmox.md`, `infra/truenas.md`
+- `infra/network.md` (topology, subnets, DNS, mesh, ingress)
+- `infra/docker-stacks.md`
 
 ## Which files here are yours
 
