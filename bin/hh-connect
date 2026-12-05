@@ -127,6 +127,9 @@ esac
 
 # Options shared by both auth types. The destination below is always preceded
 # by "--", which ends option parsing, so it can only ever be a destination.
+# Do not add a second "--" after the destination: once the first has ended
+# option parsing, ssh passes a later one through as part of the remote command,
+# and the remote shell gets "-- <command>" and rejects it.
 SSH_COMMON=(-p "$PORT"
   -o StrictHostKeyChecking=accept-new
   -o ConnectTimeout=8
@@ -143,7 +146,7 @@ case "$AUTH" in
       -o BatchMode=yes \
       -o PreferredAuthentications=publickey \
       -o PasswordAuthentication=no \
-      "${SSH_COMMON[@]}" -- "${RUSER}@${HOST}" -- "$@"
+      "${SSH_COMMON[@]}" -- "${RUSER}@${HOST}" "$@"
     ;;
   password)
     command -v sshpass >/dev/null || die "sshpass not installed (needed for password auth)"
@@ -152,7 +155,7 @@ case "$AUTH" in
     exec sshpass -f "$CREDFILE" ssh \
       -o PreferredAuthentications=password \
       -o PubkeyAuthentication=no \
-      "${SSH_COMMON[@]}" -- "${RUSER}@${HOST}" -- "$@"
+      "${SSH_COMMON[@]}" -- "${RUSER}@${HOST}" "$@"
     ;;
   *)
     die "unknown AUTH type: ${AUTH}"
