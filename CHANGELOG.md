@@ -24,6 +24,25 @@ easy to get wrong and changes if a date is added to the heading.
 When adding a version, keep the three in sync: the anchor (`v1-1-0`), the git
 tag (`v1.1.0`), and `HH_VERSION` in `bin/hh` (`1.1.0`).
 
+<a id="v1-7-2"></a>
+
+## 1.7.2 (2026-12-05)
+
+One fix, for a regression in 1.7.1 that broke every remote command. Update
+with `hh update`.
+
+### Fixed
+
+- **`hh run` failed on every host with `bash: --: invalid option`** (or
+  `zsh: no such option` on a zsh host). 1.7.1 put a `--` in front of the SSH
+  destination so it can only ever be a destination, and left the older `--`
+  after it in place. `ssh` used to swallow that second one, but once the first
+  has ended option parsing it passes the second through as the start of the
+  remote command, so the remote shell was handed `-- <command>`. The trailing
+  `--` is gone. The leading one still does its job by itself: a command that
+  starts with a dash goes to the remote shell and is never read as an option
+  by the local `ssh`.
+
 <a id="v1-7-1"></a>
 
 ## 1.7.1 (2026-12-02)
