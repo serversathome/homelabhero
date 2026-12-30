@@ -77,4 +77,7 @@ target themselves.
   existing alias, so to change the user ask the operator to run
   `hh rm-host <alias>` from an admin shell, then re-provision with the correct
   user. (rm-host needs sudo and cannot be run from the chat.)
+- Wrong platform? That does not need a new key. Ask the operator to run
+  `hh set-platform <alias> <platform>` from an admin shell. It switches between
+  linux, truenas, proxmox and routeros and keeps the credential.
 - After adding, `hh overview` and `hh inventory` will include the new host.

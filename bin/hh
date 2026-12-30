@@ -8,11 +8,12 @@
 #   Those two integrations can change things; unifi and firewalla cannot, by
 #   construction, and that is deliberate - see their brokers.
 # Operator (need sudo, run from an admin shell): add-host, add-unifi,
-#   add-firewalla, add-netbird, add-cloudflare, rm-host, repin, update, login.
+#   add-firewalla, add-netbird, add-cloudflare, set-platform, rm-host, repin,
+#   update, login.
 #
 set -euo pipefail
 
-HH_VERSION="1.7.2"
+HH_VERSION="1.8.0"
 REG_DIR="/etc/homelabhero/hosts.d"
 VAULT_DIR="/etc/homelabhero/vault"
 # Pristine copy of the ops files HomelabHero ships, as last delivered. Diffing
@@ -97,6 +98,10 @@ HomelabHero
   hh repin <alias>             re-pin a UniFi console's or self-hosted NetBird
                                server's TLS key after you changed its
                                certificate (operator, needs sudo)
+  hh set-platform <alias> <platform>
+                               change an SSH host's platform (linux, truenas,
+                               proxmox, routeros) and keep its credential
+                               (operator, needs sudo)
   hh rm-host <alias>           remove a host and its credential
   hh update                    update EVERYTHING now - HomelabHero (code, skills,
                                Node), then the OS packages (operator, needs sudo;
@@ -413,6 +418,30 @@ _platform_of() { conf_get "${REG_DIR}/$1.conf" PLATFORM; }
 # that answers `hh run` perfectly well is reported as down.
 _probe_cmd() { case "$(_platform_of "$1")" in routeros) echo ':put homelabhero-ok' ;; *) echo 'echo homelabhero-ok' ;; esac; }
 _alive() { broker "$1" "$(_probe_cmd "$1")" 2>/dev/null | grep -q homelabhero-ok; }
+
+# Whether the far end speaks RouterOS, whatever it is registered as. `:put` is
+# not a command in any POSIX shell. The whole answer has to match, because a shell
+# or a forced command may quote what it was sent back in its error.
+_speaks_routeros() {
+  local out; out="$(broker "$1" ':put homelabhero-ok' 2>/dev/null)" || true
+  [ "${out//$'\r'/}" = "homelabhero-ok" ]
+}
+
+# How to give a non-root login passwordless sudo, which differs per platform.
+_sudo_fix_steps() {
+  local a="$1" u="$2"
+  case "$(_platform_of "$a")" in
+    truenas)
+      printf '           fix: TrueNAS UI -> Credentials -> Users -> %s -> Edit -> "Allow all sudo commands with no password"; or re-register %s as root.\n' "$u" "$a" ;;
+    *)
+      # sudo skips any file in sudoers.d whose name contains a dot, so a login
+      # like first.last must not carry its dot into the file name.
+      printf '           fix, from a root shell on %s:\n' "$a"
+      [ "$(_platform_of "$a")" != "proxmox" ] || printf '             apt install sudo    (Proxmox does not ship it)\n'
+      printf "             echo '%s ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/homelabhero-%s\n" "$u" "${u//./_}"
+      printf '           or re-register %s as root.\n' "$a" ;;
+  esac
+}
 
 cmd_overview() {
   shopt -s nullglob
@@ -796,6 +825,14 @@ cmd_doctor() {
       fi
       continue
     fi
+    # Before the liveness check, not after: some RouterOS versions answer the
+    # `echo` probe and some reject it, and a MikroTik registered as something
+    # else deserves the same advice either way.
+    if [ "$(_platform_of "$a")" != "routeros" ] && _speaks_routeros "$a"; then
+      note "${a} is a MikroTik running RouterOS, but is registered as $(_platform_of "$a"), so overview and inventory misread it."
+      printf '           fix, from an admin shell: hh set-platform %s routeros\n' "$a"
+      continue
+    fi
     if ! _alive "$a"; then bad "cannot reach ${a}"; continue; fi
     # RouterOS has no sudo. What the login may do is its /user group, and that
     # is worth saying out loud: a `read` group is a real second lock (the device
@@ -814,8 +851,9 @@ cmd_doctor() {
     fi
     if [ "$u" = "root" ] || broker "$a" 'sudo -n true' >/dev/null 2>&1; then ok "reach ${a} (${u})"
     else
-      note "reach ${a} (${u}) - no passwordless sudo: raw root tools (docker, zpool, smartctl) will not run (midclt still works)."
-      printf '           fix: TrueNAS UI -> Credentials -> Users -> %s -> Edit -> "Allow all sudo commands with no password"; or re-register %s as root.\n' "$u" "$a"
+      local still=""; [ "$(_platform_of "$a")" != "truenas" ] || still=" (midclt still works)"
+      note "reach ${a} (${u}) - no passwordless sudo: raw root tools (docker, zpool, smartctl) will not run${still}."
+      _sudo_fix_steps "$a" "$u"
     fi
   done
 
@@ -1487,6 +1525,37 @@ cmd_repin() {
   cmd_test "$alias"
 }
 
+# Change what an SSH host is registered as. The platform only decides which
+# commands the sweeps send, so the address, login and credential all stay.
+cmd_set_platform() {
+  [ "$#" -eq 2 ] || die "usage: hh set-platform <alias> <linux|truenas|proxmox|routeros>"
+  local alias="$1" plat="$2" f old
+  [[ "$alias" =~ $NAME_RE ]] || die "invalid alias"
+  f="${REG_DIR}/${alias}.conf"
+  [ -f "$f" ] || die "no such host"
+  case "$plat" in
+    linux|truenas|proxmox|routeros) : ;;
+    unifi|firewalla|netbird|cloudflare)
+      die "${plat} is reached over an API with its own credential, so an SSH host cannot
+    become one. Register it separately: hh add-${plat}" ;;
+    *) die "unknown platform: ${plat} (linux, truenas, proxmox, routeros)" ;;
+  esac
+  old="$(_platform_of "$alias")"
+  # AUTH, not PLATFORM: how the host is reached is what makes a switch possible.
+  case "$(conf_get "$f" AUTH)" in
+    key|password) : ;;
+    *) die "'${alias}' (${old:-no platform}) is reached over an API, not SSH, so its platform cannot be changed." ;;
+  esac
+  [ "$old" != "$plat" ] || { echo "${alias} is already registered as ${plat}."; return 0; }
+  [ "$(id -u)" -eq 0 ] || sudo -v || die "set-platform needs sudo (run from an admin shell, not the Claude UI)"
+  if grep -q '^PLATFORM=' "$f"; then sudo sed -i "s/^PLATFORM=.*/PLATFORM=${plat}/" "$f"
+  else printf 'PLATFORM=%s\n' "$plat" | sudo tee -a "$f" >/dev/null; fi
+  echo "${alias}: ${old:-no platform} -> ${plat}. Testing..."
+  cmd_test "$alias" && return 0
+  [ -z "$old" ] || echo "The new platform was kept. To go back: hh set-platform ${alias} ${old}"
+  return 1
+}
+
 cmd_rm_host() {
   [ "$#" -eq 1 ] || die "usage: hh rm-host <alias>"
   [ "$(id -u)" -eq 0 ] || sudo -v || die "rm-host needs sudo (run from an admin shell, not the Claude UI)"
@@ -1553,6 +1622,7 @@ main() {
     add-netbird)   cmd_add_netbird "$@" ;;
     add-cloudflare) cmd_add_cloudflare "$@" ;;
     repin)     cmd_repin "$@" ;;
+    set-platform) cmd_set_platform "$@" ;;
     rm-host)   cmd_rm_host "$@" ;;
     update)    cmd_update "$@" ;;
     login)     cmd_login "$@" ;;

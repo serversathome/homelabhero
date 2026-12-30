@@ -38,6 +38,9 @@ Every `hh` subcommand. The per-integration ops have their own pages under
     hh add-cloudflare            register Cloudflare with a scoped API token (operator)
     hh repin <alias>             re-pin a UniFi console or self-hosted NetBird server
                                  after its cert changed (operator)
+    hh set-platform <alias> <platform>
+                                 change an SSH host's platform (linux, truenas,
+                                 proxmox, routeros), keeping its credential (operator)
     hh rm-host <alias>           remove a host and its credential
     hh update                    update everything now: HomelabHero + OS (operator)
     hh login                     log Claude Code in as the agent user

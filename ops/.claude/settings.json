@@ -95,6 +95,7 @@
       "Bash(hh add-netbird *)",
       "Bash(hh add-cloudflare *)",
       "Bash(hh repin *)",
+      "Bash(hh set-platform *)",
       "Bash(hh rm-host *)",
       "Bash(hh scan *--add*)",
       "Bash(hh audit *)",
