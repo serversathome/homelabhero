@@ -24,6 +24,29 @@ easy to get wrong and changes if a date is added to the heading.
 When adding a version, keep the three in sync: the anchor (`v1-1-0`), the git
 tag (`v1.1.0`), and `HH_VERSION` in `bin/hh` (`1.1.0`).
 
+<a id="v1-8-0"></a>
+
+## 1.8.0 (2026-12-30)
+
+An existing host can change platform without a new key, which is what a MikroTik
+registered as `linux` before 1.6.0 needed.
+([#55](https://github.com/serversathome/homelabhero/issues/55))
+
+### Added
+
+- `hh set-platform <alias> <platform>` switches an SSH host between `linux`,
+  `truenas`, `proxmox` and `routeros`, keeps its address, login and credential,
+  and tests it afterwards. Operator-only, like `hh rm-host`. The API
+  integrations are refused, since they use a different kind of credential.
+- `hh doctor` recognizes a host that runs RouterOS but is registered as
+  something else, and prints the `hh set-platform` command that fixes it.
+
+### Fixed
+
+- `hh doctor` told every non-root host without passwordless sudo to change a
+  setting in the TrueNAS UI. Linux and Proxmox hosts now get the sudoers line
+  instead, and `midclt` is only mentioned for TrueNAS.
+
 <a id="v1-7-2"></a>
 
 ## 1.7.2 (2026-12-05)

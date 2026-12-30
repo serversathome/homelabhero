@@ -4,7 +4,7 @@
 _hh() {
   local cur sub subs aliases
   cur="${COMP_WORDS[COMP_CWORD]}"
-  subs="list run test overview inventory diff scan unifi firewalla netbird cloudflare cf doctor provision add-host add-unifi add-firewalla add-netbird add-cloudflare repin rm-host update login audit version help"
+  subs="list run test overview inventory diff scan unifi firewalla netbird cloudflare cf doctor provision add-host add-unifi add-firewalla add-netbird add-cloudflare repin set-platform rm-host update login audit version help"
 
   if [ "$COMP_CWORD" -eq 1 ]; then
     mapfile -t COMPREPLY < <(compgen -W "$subs" -- "$cur")
@@ -19,6 +19,16 @@ _hh() {
         aliases="$(cd /etc/homelabhero/hosts.d 2>/dev/null && \
           for f in *.conf; do [ -e "$f" ] && printf '%s\n' "${f%.conf}"; done)"
         mapfile -t COMPREPLY < <(compgen -W "$aliases" -- "$cur")
+      fi
+      ;;
+    set-platform)
+      # SSH hosts only: an API integration cannot change platform.
+      if [ "$COMP_CWORD" -eq 2 ]; then
+        aliases="$(cd /etc/homelabhero/hosts.d 2>/dev/null && \
+          for f in *.conf; do [ -e "$f" ] && grep -qE '^AUTH=(key|password)' "$f" && printf '%s\n' "${f%.conf}"; done)"
+        mapfile -t COMPREPLY < <(compgen -W "$aliases" -- "$cur")
+      elif [ "$COMP_CWORD" -eq 3 ]; then
+        mapfile -t COMPREPLY < <(compgen -W "linux truenas proxmox routeros" -- "$cur")
       fi
       ;;
     unifi)

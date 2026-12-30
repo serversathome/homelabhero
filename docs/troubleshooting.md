@@ -32,6 +32,7 @@ in the web UI.
 | `no pristine copy at /etc/homelabhero/shipped yet` | first run under the 1.3.1 update rules has not happened | `hh update` once |
 | `cannot reach <alias>` | SSH failed | see [a host cannot be reached](#a-host-cannot-be-reached) |
 | `reach <alias> (<user>) - no passwordless sudo` | works, but root tools will not | see [reachable but no passwordless sudo](#reachable-but-no-passwordless-sudo) |
+| `<alias> is a MikroTik running RouterOS, but is registered as linux` | registered before 1.6.0, or with the wrong platform | `hh set-platform <alias> routeros` |
 | `<alias> logs in with group full` (RouterOS) | the login can change the switch | make a `read`-group user if you want it read-only |
 | `cannot reach <alias> over the <kind> API` | credential rejected, device offline or certificate changed | the `detail:` line names which; see the integration sections below |
 | `<alias> has no TLS pin` (UniFi) | registered before pinning existed | `hh repin <alias>` |
@@ -173,14 +174,24 @@ likelihood:
 - **Wrong user or port.** `hh list` shows what was registered. Fix it with
   `hh rm-host <alias>` and register again.
 - **RouterOS**: the login works but the sweep showed UNREACHABLE before 1.6.0;
-  `hh update`. Also make sure the entry has `PLATFORM=routeros`, not `linux`.
+  `hh update`. If `hh list` shows it as `linux`, it was registered before
+  RouterOS had its own platform; `hh set-platform <alias> routeros` changes that
+  and keeps the key.
 
 ### Reachable but no passwordless sudo
 
 The connect user is not root and cannot run `sudo -n`, so `midclt` on TrueNAS
 still works but `docker`, `zpool` and `smartctl` do not. Either re-register the
-host as root, or on TrueNAS: Credentials -> Users -> the user -> Edit -> "Allow
-all sudo commands with no password".
+host as root, or allow it, which `hh doctor` spells out per host:
+
+- **TrueNAS**: Credentials -> Users -> the user -> Edit -> "Allow all sudo
+  commands with no password".
+- **Linux and Proxmox**, from a root shell on the host (on Proxmox,
+  `apt install sudo` first):
+
+      echo '<user> ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/homelabhero-<user>
+
+  Leave any dot out of the file name: sudo ignores files there that contain one.
 
 ### After an update, files ending in .upstream appeared
 
